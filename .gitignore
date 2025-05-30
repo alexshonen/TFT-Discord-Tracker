@@ -1,0 +1,18 @@
+# Fichiers Python
+__pycache__/
+*.pyc
+*.pyo
+.dist/
+
+# Fichiers de configuration
+.env
+
+# Dossiers IDE
+.vscode/
+.idea/
+
+# Autres
+node_modules/
+*.log
+players.json
+application id.txt
