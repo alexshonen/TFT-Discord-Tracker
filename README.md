@@ -2,10 +2,10 @@
 
 A small discord bot to track TFT Games from you on your discord friends.  
 My usage of this bot is private so I will not give any invitation link for this bot, but if you want to use this bot or customize it you can use this code.  
-For this code you need to create a Discord APP and get a token ID, get yourself a Riot API Key, and somewhere to run the bot.  
+For this code you need to create a Discord APP and get a token ID, get yourself a Riot API Key, and a place to run the bot.  
 
 ## Configuration
-1. Create an '.env' file following the exmeple from '.env.example'  
+1. Create an '.env' file following the exemple from '.env.example'  
 2. Add your Discord Token  
 3. Add your Riot API Key  
 
