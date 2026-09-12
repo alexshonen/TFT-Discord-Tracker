@@ -26,15 +26,27 @@ class SimpleDatabase:
         except Exception as e:
             print(f"Erreur lors de la sauvegarde: {e}")
     
-    def add_player(self, discord_user_id: str, summoner_name: str, puuid: str, summoner_id: str):
+    def add_player(self, discord_user_id: str, summoner_name: str, puuid: str, summoner_id: str = "",
+                   last_tier: str = None, last_rank: str = None, last_lp: int = None):
         """Ajoute un joueur à suivre"""
         self.data["players"][discord_user_id] = {
             "summoner_name": summoner_name,
             "puuid": puuid,
             "summoner_id": summoner_id,
-            "last_match_id": None
+            "last_match_id": None,
+            "last_tier": last_tier,
+            "last_rank": last_rank,
+            "last_lp": last_lp
         }
         self.save_data()
+    
+    def update_player_rank(self, discord_user_id: str, tier: str, rank: str, lp: int):
+        """Met à jour le rang et les LP d'un joueur"""
+        if discord_user_id in self.data["players"]:
+            self.data["players"][discord_user_id]["last_tier"] = tier
+            self.data["players"][discord_user_id]["last_rank"] = rank
+            self.data["players"][discord_user_id]["last_lp"] = lp
+            self.save_data()
     
     def remove_player(self, discord_user_id: str):
         """Supprime un joueur de la liste de suivi"""

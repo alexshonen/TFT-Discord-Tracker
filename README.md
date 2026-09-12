@@ -11,13 +11,13 @@ For this code you need to create a Discord APP and get a token ID, get yourself 
 
 ## Commands
 
-!tft add <name> - Add an account to follow (1 account per discord user)  
-!tft remove - remove your accoutn from the tracking  
-!tft rank [name] - See player's rank  
-!tft stats [name] - Get stats of a player  
-!tft channel - Define notification channel  
-!tft list - List of followed players  
-!tft help - Get list of commands  
+- `!tft add <gameName#tagLine>` : Add a Riot account to follow (format: `Pseudo#TAG`, 1 account per Discord user)  
+- `!tft remove` : Remove your account from the tracking list  
+- `!tft rank [gameName#tagLine]` : View player's current TFT rank and LP (shows your own if no name given)  
+- `!tft stats [gameName#tagLine]` : Detailed player statistics over the last 10 games (Top 4 rate, winrate)  
+- `!tft channel` : Set the current Discord channel for automatic game end notifications  
+- `!tft list` : List all followed players on this server  
+- `!tft help` : Display the list of available commands  
 
 ## Notes
 

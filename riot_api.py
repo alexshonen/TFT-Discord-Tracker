@@ -34,8 +34,6 @@ class RiotAPI:
             print("Erreur: Format invalide. Exemple: ALEXSH0NEN#444")
             return None
         
-        print(f"Récupération du PUUID pour: {gameName}#{tagLine}")
-
         url = f"{self.continental_url}/riot/account/v1/accounts/by-riot-id/{gameName}/{tagLine}"
     
         async with aiohttp.ClientSession() as session:
@@ -79,9 +77,9 @@ class RiotAPI:
                 print(f"Erreur API: {e}")
                 return None
     
-    async def get_summoner_rank(self, summoner_id: str) -> Optional[List[Dict]]:
-        """Récupère le classement TFT d'un joueur"""
-        url = f"{self.base_url}/tft/league/v1/entries/by-summoner/{summoner_id}"
+    async def get_summoner_rank(self, puuid: str) -> Optional[List[Dict]]:
+        """Récupère le classement TFT d'un joueur par son PUUID"""
+        url = f"{self.base_url}/tft/league/v1/by-puuid/{puuid}"
         
         async with aiohttp.ClientSession() as session:
             try:

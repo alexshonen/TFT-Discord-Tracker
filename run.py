@@ -66,10 +66,11 @@ def run_bot():
         try:
             log_message(f"🚀 Démarrage du bot TFT (tentative {restart_count + 1})")
             
-            # Lancer le bot
+# Lancer le bot
             result = subprocess.run([sys.executable, "main.py"], 
-                                  capture_output=False, 
-                                  text=True)
+                                   capture_output=False, 
+                                   text=True,
+                                   env={**os.environ, 'PYTHONPATH': '.'})
             
             if result.returncode == 0:
                 log_message("✅ Bot arrêté normalement")

@@ -15,4 +15,5 @@ __pycache__/
 node_modules/
 *.log
 players.json
+tft_data_cache.json
 application id.txt

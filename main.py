@@ -17,6 +17,7 @@ RIOT_API_KEY = os.getenv('RIOT_API_KEY')
 # Initialisation
 intents = discord.Intents.default()
 intents.message_content = True
+intents.members = True
 bot = commands.Bot(command_prefix='!tft ', intents=intents)
 bot.remove_command('help')  # Add this line to remove the default help command
 
@@ -46,22 +47,45 @@ async def add_player(ctx, summoner_name: str):
     summoner_data = await riot_api.get_summoner_by_name(summoner_name)
     
     if not summoner_data:
-        await ctx.send(f"❌ Joueur **{summoner_name}** introuvable. Vérifiez l'orthographe.")
+        await ctx.send(f"❌ Joueur **{summoner_name}** introuvable. Vérifiez l'orthographe (format: Pseudo#TAG).")
         return
     
     try:
+        puuid = summoner_data['puuid']
+        
+        # Récupérer le classement actuel pour initialiser le suivi des LP
+        rank_data = await riot_api.get_summoner_rank(puuid)
+        init_tier, init_rank, init_lp = None, None, None
+        if rank_data:
+            for entry in rank_data:
+                if entry.get('queueType') == 'RANKED_TFT':
+                    init_tier = entry.get('tier')
+                    init_rank = entry.get('rank')
+                    init_lp = entry.get('leaguePoints', 0)
+                    break
+        
+        # Récupérer le dernier match pour ne notifier que les futures parties
+        match_ids = await riot_api.get_match_history(puuid, 1)
+        last_match_id = match_ids[0] if match_ids else None
+        
         # Ajouter le joueur à la base de données
         db.add_player(
             user_id,
-            summoner_name,  # Utiliser le nom complet avec le tag
-            summoner_data['puuid'],
-            summoner_data['id']
+            summoner_name,
+            puuid,
+            summoner_data.get('id', ''),
+            last_tier=init_tier,
+            last_rank=init_rank,
+            last_lp=init_lp
         )
+        if last_match_id:
+            db.update_last_match(user_id, last_match_id)
         
-        await ctx.send(f"✅ **{summoner_name}** ajouté à votre suivi!")
-    except KeyError as e:
-        print(f"Erreur données summoner: {summoner_data}")
-        await ctx.send("❌ Erreur lors de l'ajout du joueur. Format des données incorrect.")
+        rank_msg = f" (Rang : **{init_tier} {init_rank}** • **{init_lp} LP**)" if init_tier else ""
+        await ctx.send(f"✅ **{summoner_name}** ajouté à votre suivi !{rank_msg}")
+    except Exception as e:
+        print(f"Erreur données summoner: {e}")
+        await ctx.send("❌ Erreur lors de l'ajout du joueur.")
 
 @bot.command(name='remove')
 async def remove_player(ctx):
@@ -88,20 +112,20 @@ async def show_rank(ctx, summoner_name: str = None):
             await ctx.send("❌ Spécifiez un nom ou ajoutez un compte avec `!tft add <nom>`")
             return
         summoner_name = player['summoner_name']
-        summoner_id = player['summoner_id']
+        puuid = player['puuid']
     else:
         # Rechercher le joueur
         summoner_data = await riot_api.get_summoner_by_name(summoner_name)
         if not summoner_data:
             await ctx.send(f"❌ Joueur **{summoner_name}** introuvable.")
             return
-        summoner_id = summoner_data['id']
+        puuid = summoner_data['puuid']
         summoner_name = summoner_data['name']
     
     await ctx.send(f"🔍 Récupération du rang de **{summoner_name}**...")
     
     # Récupérer le rang
-    rank_data = await riot_api.get_summoner_rank(summoner_id)
+    rank_data = await riot_api.get_summoner_rank(puuid)
     rank_info = riot_api.format_rank_info(rank_data)
     
     # Créer et envoyer l'embed
@@ -121,7 +145,6 @@ async def show_stats(ctx, summoner_name: str = None):
             return
         summoner_name = player['summoner_name']
         puuid = player['puuid']
-        summoner_id = player['summoner_id']
     else:
         # Rechercher le joueur
         summoner_data = await riot_api.get_summoner_by_name(summoner_name)
@@ -129,13 +152,12 @@ async def show_stats(ctx, summoner_name: str = None):
             await ctx.send(f"❌ Joueur **{summoner_name}** introuvable.")
             return
         puuid = summoner_data['puuid']
-        summoner_id = summoner_data['id']
         summoner_name = summoner_data['name']
     
     await ctx.send(f"📊 Analyse des statistiques de **{summoner_name}**...")
     
     # Récupérer le rang et l'historique
-    rank_data = await riot_api.get_summoner_rank(summoner_id)
+    rank_data = await riot_api.get_summoner_rank(puuid)
     match_ids = await riot_api.get_match_history(puuid, 20)
     
     if not match_ids:
@@ -162,20 +184,21 @@ async def show_stats(ctx, summoner_name: str = None):
     
     # Créer l'embed des statistiques
     embed = discord.Embed(
-        title=f"📈 Statistiques - {summoner_name}",
-        color=0x00ff00
+        title=f"📊 Statistiques TFT • {summoner_name}",
+        color=0x3498DB
     )
     
     # Rang actuel
     rank_info = riot_api.format_rank_info(rank_data)
-    embed.add_field(name="🏆 Rang actuel", value=rank_info, inline=False)
+    embed.add_field(name="🏆 Rang Actuel", value=f"**{rank_info}**", inline=False)
     
     # Statistiques récentes
     top_4_rate = (top_4_count / total_matches) * 100 if total_matches > 0 else 0
     top_1_rate = (top_1_count / total_matches) * 100 if total_matches > 0 else 0
     
-    embed.add_field(name="🔥 Top 4 récent", value=f"{top_4_count}/{total_matches} ({top_4_rate:.1f}%)", inline=True)
-    embed.add_field(name="🥇 Victoires récentes", value=f"{top_1_count}/{total_matches} ({top_1_rate:.1f}%)", inline=True)
+    embed.add_field(name="🔥 Taux de Top 4", value=f"**{top_4_count}/{total_matches}** ({top_4_rate:.1f}%)", inline=True)
+    embed.add_field(name="🥇 Taux de Victoire", value=f"**{top_1_count}/{total_matches}** ({top_1_rate:.1f}%)", inline=True)
+    embed.set_footer(text="TFT Tracker • Statistiques sur les 10 derniers matchs")
     
     await ctx.send(embed=embed)
 
@@ -225,8 +248,9 @@ async def list_players(ctx):
 async def check_new_matches():
     """Vérifie les nouveaux matchs pour tous les joueurs suivis"""
     players = db.get_all_players()
+    from tft_data import get_total_lp
     
-    for user_id, player_data in players.items():
+    for user_id, player_data in list(players.items()):
         try:
             puuid = player_data['puuid']
             summoner_name = player_data['summoner_name']
@@ -248,17 +272,53 @@ async def check_new_matches():
                 if match_data:
                     # Trouver le participant
                     participant_data = None
-                    for participant in match_data['info']['participants']:
-                        if participant['puuid'] == puuid:
+                    for participant in match_data.get('info', {}).get('participants', []):
+                        if participant.get('puuid') == puuid:
                             participant_data = participant
                             break
                     
                     if participant_data:
+                        queue_id = match_data.get('info', {}).get('queue_id', 1100)
+                        is_ranked = (queue_id == 1100)
+                        
+                        lp_info = {'is_ranked': is_ranked, 'diff': None}
+                        
+                        # Récupérer le classement actuel
+                        rank_data = await riot_api.get_summoner_rank(puuid)
+                        ranked_entry = None
+                        if rank_data:
+                            for entry in rank_data:
+                                if entry.get('queueType') == 'RANKED_TFT':
+                                    ranked_entry = entry
+                                    break
+                        
+                        if ranked_entry:
+                            cur_tier = ranked_entry.get('tier', 'Non classé')
+                            cur_rank = ranked_entry.get('rank', '')
+                            cur_lp = ranked_entry.get('leaguePoints', 0)
+                            
+                            lp_info['tier'] = cur_tier
+                            lp_info['rank'] = cur_rank
+                            lp_info['lp'] = cur_lp
+                            
+                            last_tier = player_data.get('last_tier')
+                            last_rank = player_data.get('last_rank')
+                            last_lp = player_data.get('last_lp')
+                            
+                            if is_ranked and last_tier and last_rank is not None and last_lp is not None:
+                                old_total = get_total_lp(last_tier, last_rank, last_lp)
+                                new_total = get_total_lp(cur_tier, cur_rank, cur_lp)
+                                lp_info['diff'] = new_total - old_total
+                            
+                            # Mettre à jour le rang et les LP du joueur
+                            db.update_player_rank(user_id, cur_tier, cur_rank, cur_lp)
+                        
                         # Créer l'embed du résultat
-                        embed = create_match_result_embed(summoner_name, match_data, participant_data)
+                        embed = create_match_result_embed(summoner_name, match_data, participant_data, lp_info)
                         
                         # Envoyer dans tous les canaux de notification
-                        for guild_id, channel_id in db.data['channels'].items():
+                        channels = db.data.get('channels', {})
+                        for guild_id, channel_id in channels.items():
                             try:
                                 channel = bot.get_channel(int(channel_id))
                                 if channel:

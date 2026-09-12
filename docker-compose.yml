@@ -1,0 +1,11 @@
+services:
+  tft-discord-tracker:
+    build: .
+    container_name: tft-discord-tracker
+    restart: unless-stopped
+    volumes:
+      # Persistance de la base de données des joueurs et du fichier .env
+      - ./players.json:/app/players.json
+      - ./.env:/app/.env
+    environment:
+      - PYTHONUNBUFFERED=1
