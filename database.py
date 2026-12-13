@@ -12,11 +12,30 @@ class SimpleDatabase:
         if os.path.exists(self.filename):
             try:
                 with open(self.filename, 'r', encoding='utf-8') as f:
-                    return json.load(f)
+                    data = json.load(f)
             except Exception as e:
                 print(f"Erreur lors du chargement des données: {e}")
-                return {"players": {}, "channels": {}}
-        return {"players": {}, "channels": {}}
+                data = {"players": {}, "channels": {}}
+        else:
+            data = {"players": {}, "channels": {}}
+        self.migrate_legacy_ranks(data)
+        return data
+
+    @staticmethod
+    def migrate_legacy_ranks(data: Dict):
+        """Convertit l'ancien format (last_tier/last_rank/last_lp) vers le format par queueType"""
+        for player in data.get("players", {}).values():
+            if "last_ranks" not in player and player.get("last_tier"):
+                player["last_ranks"] = {
+                    "RANKED_TFT": {
+                        "tier": player.get("last_tier"),
+                        "rank": player.get("last_rank"),
+                        "lp": player.get("last_lp")
+                    }
+                }
+            player.pop("last_tier", None)
+            player.pop("last_rank", None)
+            player.pop("last_lp", None)
     
     def save_data(self):
         """Sauvegarde les données dans le fichier JSON"""
@@ -27,26 +46,30 @@ class SimpleDatabase:
             print(f"Erreur lors de la sauvegarde: {e}")
     
     def add_player(self, discord_user_id: str, summoner_name: str, puuid: str, summoner_id: str = "",
-                   last_tier: str = None, last_rank: str = None, last_lp: int = None):
-        """Ajoute un joueur à suivre"""
+                   last_ranks: Dict = None):
+        """Ajoute un joueur à suivre. last_ranks: {queueType: {tier, rank, lp}}"""
         self.data["players"][discord_user_id] = {
             "summoner_name": summoner_name,
             "puuid": puuid,
             "summoner_id": summoner_id,
             "last_match_id": None,
-            "last_tier": last_tier,
-            "last_rank": last_rank,
-            "last_lp": last_lp
+            "last_ranks": last_ranks or {}
         }
         self.save_data()
     
-    def update_player_rank(self, discord_user_id: str, tier: str, rank: str, lp: int):
-        """Met à jour le rang et les LP d'un joueur"""
+    def update_player_rank(self, discord_user_id: str, queue_type: str, tier: str, rank: str, lp: int):
+        """Met à jour le rang et les LP d'un joueur pour un queueType donné"""
         if discord_user_id in self.data["players"]:
-            self.data["players"][discord_user_id]["last_tier"] = tier
-            self.data["players"][discord_user_id]["last_rank"] = rank
-            self.data["players"][discord_user_id]["last_lp"] = lp
+            ranks = self.data["players"][discord_user_id].setdefault("last_ranks", {})
+            ranks[queue_type] = {"tier": tier, "rank": rank, "lp": lp}
             self.save_data()
+    
+    def get_player_rank(self, discord_user_id: str, queue_type: str) -> Optional[Dict]:
+        """Retourne le rang précédent {tier, rank, lp} pour un queueType donné"""
+        player = self.data["players"].get(discord_user_id)
+        if not player:
+            return None
+        return player.get("last_ranks", {}).get(queue_type)
     
     def remove_player(self, discord_user_id: str):
         """Supprime un joueur de la liste de suivi"""

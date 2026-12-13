@@ -25,6 +25,13 @@ bot.remove_command('help')  # Add this line to remove the default help command
 riot_api = RiotAPI(RIOT_API_KEY)
 db = SimpleDatabase()
 
+# Files d'attente classées TFT : queue_id -> queueType de la ligue correspondante
+RANKED_QUEUE_TYPES = {
+    1100: 'RANKED_TFT',             # Classé Solo/Duo
+    1150: 'RANKED_TFT_PAIRS',       # Ancien Double Up (déprécié)
+    1160: 'RANKED_TFT_DOUBLE_UP',   # Classé Double Up
+}
+
 @bot.event
 async def on_ready():
     print(f'{bot.user} est connecté!')
@@ -53,16 +60,19 @@ async def add_player(ctx, summoner_name: str):
     try:
         puuid = summoner_data['puuid']
         
-        # Récupérer le classement actuel pour initialiser le suivi des LP
+        # Récupérer le classement actuel pour initialiser le suivi des LP (toutes les ligues classées)
         rank_data = await riot_api.get_summoner_rank(puuid)
-        init_tier, init_rank, init_lp = None, None, None
+        init_ranks = {}
         if rank_data:
+            ranked_queue_types = set(RANKED_QUEUE_TYPES.values())
             for entry in rank_data:
-                if entry.get('queueType') == 'RANKED_TFT':
-                    init_tier = entry.get('tier')
-                    init_rank = entry.get('rank')
-                    init_lp = entry.get('leaguePoints', 0)
-                    break
+                queue_type = entry.get('queueType')
+                if queue_type in ranked_queue_types:
+                    init_ranks[queue_type] = {
+                        'tier': entry.get('tier'),
+                        'rank': entry.get('rank'),
+                        'lp': entry.get('leaguePoints', 0)
+                    }
         
         # Récupérer le dernier match pour ne notifier que les futures parties
         match_ids = await riot_api.get_match_history(puuid, 1)
@@ -74,14 +84,13 @@ async def add_player(ctx, summoner_name: str):
             summoner_name,
             puuid,
             summoner_data.get('id', ''),
-            last_tier=init_tier,
-            last_rank=init_rank,
-            last_lp=init_lp
+            last_ranks=init_ranks
         )
         if last_match_id:
             db.update_last_match(user_id, last_match_id)
         
-        rank_msg = f" (Rang : **{init_tier} {init_rank}** • **{init_lp} LP**)" if init_tier else ""
+        solo_rank = init_ranks.get('RANKED_TFT')
+        rank_msg = f" (Rang : **{solo_rank['tier']} {solo_rank['rank']}** • **{solo_rank['lp']} LP**)" if solo_rank and solo_rank.get('tier') else ""
         await ctx.send(f"✅ **{summoner_name}** ajouté à votre suivi !{rank_msg}")
     except Exception as e:
         print(f"Erreur données summoner: {e}")
@@ -279,16 +288,17 @@ async def check_new_matches():
                     
                     if participant_data:
                         queue_id = match_data.get('info', {}).get('queue_id', 1100)
-                        is_ranked = (queue_id == 1100)
+                        queue_type = RANKED_QUEUE_TYPES.get(queue_id)
+                        is_ranked = queue_type is not None
                         
                         lp_info = {'is_ranked': is_ranked, 'diff': None}
                         
-                        # Récupérer le classement actuel
+                        # Récupérer le classement actuel pour le mode de jeu joué
                         rank_data = await riot_api.get_summoner_rank(puuid)
                         ranked_entry = None
-                        if rank_data:
+                        if rank_data and queue_type:
                             for entry in rank_data:
-                                if entry.get('queueType') == 'RANKED_TFT':
+                                if entry.get('queueType') == queue_type:
                                     ranked_entry = entry
                                     break
                         
@@ -301,17 +311,15 @@ async def check_new_matches():
                             lp_info['rank'] = cur_rank
                             lp_info['lp'] = cur_lp
                             
-                            last_tier = player_data.get('last_tier')
-                            last_rank = player_data.get('last_rank')
-                            last_lp = player_data.get('last_lp')
+                            previous = db.get_player_rank(user_id, queue_type)
                             
-                            if is_ranked and last_tier and last_rank is not None and last_lp is not None:
-                                old_total = get_total_lp(last_tier, last_rank, last_lp)
+                            if is_ranked and previous and previous.get('tier') and previous.get('rank') is not None and previous.get('lp') is not None:
+                                old_total = get_total_lp(previous['tier'], previous['rank'], previous['lp'])
                                 new_total = get_total_lp(cur_tier, cur_rank, cur_lp)
                                 lp_info['diff'] = new_total - old_total
                             
-                            # Mettre à jour le rang et les LP du joueur
-                            db.update_player_rank(user_id, cur_tier, cur_rank, cur_lp)
+                            # Mettre à jour le rang et les LP du joueur pour ce queueType
+                            db.update_player_rank(user_id, queue_type, cur_tier, cur_rank, cur_lp)
                         
                         # Créer l'embed du résultat
                         embed = create_match_result_embed(summoner_name, match_data, participant_data, lp_info)

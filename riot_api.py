@@ -131,8 +131,12 @@ class RiotAPI:
         if not rank_data:
             return "Non classé"
         
-        # Prendre le premier classement (TFT Ranked)
+        # Préférer le classé Solo/Duo, sinon prendre le premier classement disponible
         rank_info = rank_data[0]
+        for entry in rank_data:
+            if entry.get('queueType') == 'RANKED_TFT':
+                rank_info = entry
+                break
         
         tier = rank_info.get('tier', 'Unranked')
         rank = rank_info.get('rank', '')
